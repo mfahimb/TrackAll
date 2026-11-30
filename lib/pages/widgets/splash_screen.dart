@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../pages/login_page.dart' as login;
 import '../../pages/home_page.dart' as home;
+import 'home_gate.dart';
 import '../../pages/npt_entry_page.dart' as npt;
 
 // Same endpoints + cache identifiers the login page uses.
@@ -96,7 +97,7 @@ class _SplashScreenState extends State<SplashScreen>
 
       switch (route) {
         case '/home':
-          next = const home.HomePage();
+          next = const HomeGate();
           break;
         case '/npt_entry':
           next = const npt.NptEntryPage();

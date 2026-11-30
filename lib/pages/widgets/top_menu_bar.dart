@@ -35,18 +35,20 @@ import '../Machine/line_wise_machine_scan_page.dart';
 import '../Machine/machine_transfer_page.dart';
 import '../Machine/machine_approval_page.dart';
 import '../Machine/transfer_history_page.dart';
+import '../new_ctl_downtime_page.dart';
+import '../verify_layout_page.dart';
 // ─────────────────────────────────────────────
 // DESIGN TOKENS
 // ─────────────────────────────────────────────
-const _navy       = Color(0xFF060D1F);
-const _navyLight  = Color(0xFF0D1B35);
-const _accent     = Color(0xFF3B82F6);
-const _accentGlow = Color(0xFF60A5FA);
-const _cyan       = Color(0xFF06B6D4);
-const _border     = Color(0xFF1E3A5F);
+const _navy       = Color(0xFF182338);
+const _navyLight  = Color(0xFF1F2D48);
+const _accent     = Color(0xFF60A5FA);
+const _accentGlow = Color(0xFF93C5FD);
+const _cyan       = Color(0xFF22D3EE);
+const _border     = Color(0xFF31435F);
 const _textPri    = Colors.white;
-const _textSec    = Color(0xFF94A3B8);
-const _danger     = Color(0xFFEF4444);
+const _textSec    = Color(0xFF9FB0C9);
+const _danger     = Color(0xFFF87171);
 
 // ─────────────────────────────────────────────
 // POC STAGE META — used for system notification text + navigation
@@ -727,7 +729,8 @@ class _ModernSidebarState extends State<_ModernSidebar>
                   )),
                 _anim(5, _section('Machine',
                     Icons.settings_suggest_rounded,
-                    _machineItems())),
+                    _machineItems(),
+                    isNew: true)),
                 _anim(5, _navItem(
                   icon:  Icons.person_pin_circle_rounded,
                   label: 'My Log',
@@ -743,34 +746,11 @@ class _ModernSidebarState extends State<_ModernSidebar>
                   _anim(6, _section('Admin',
                       Icons.admin_panel_settings_rounded,
                       _adminItems())),
-                const SizedBox(height: 16),
-                _anim(7, Container(
-                    height: 1,
-                    color: _border,
-                    margin: const EdgeInsets.symmetric(vertical: 4))),
-                _anim(8, _navItem(
-                  icon:  Icons.swap_horiz_rounded,
-                  label: 'Change Company',
-                  color: _accentGlow,
-                  onTap: () {
-                    Navigator.pop(context);
-                    Navigator.push(context,
-                        MaterialPageRoute(
-                            builder: (_) => const CompanySelectPage()));
-                  },
-                )),
-                _anim(9, _navItem(
-                  icon:  Icons.logout_rounded,
-                  label: 'Logout',
-                  color: _danger,
-                  onTap: () {
-                    Navigator.pop(context);
-                    widget.onLogout();
-                  },
-                )),
+                 const SizedBox(height: 8),
               ],
             ),
           ),
+          _buildFooter(),
         ]),
       ),
     );
@@ -791,9 +771,11 @@ class _ModernSidebarState extends State<_ModernSidebar>
     );
   }
 
-  Widget _section(String title, IconData icon, List<_MenuItem> items) {
+  Widget _section(String title, IconData icon, List<_MenuItem> items,
+      {bool isNew = false}) {
     if (items.isEmpty) return const SizedBox.shrink();
-    return _ExpandableSection(title: title, icon: icon, items: items);
+    return _ExpandableSection(
+        title: title, icon: icon, items: items, isNew: isNew);
   }
 
   Widget _navItem({
@@ -813,20 +795,11 @@ class _ModernSidebarState extends State<_ModernSidebar>
             Container(
               width: 44, height: 44,
               decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                    colors: [_accent, _cyan],
-                    begin: Alignment.topLeft,
-                    end:   Alignment.bottomRight),
-                boxShadow: [
-                  BoxShadow(
-                      color:      _accent.withValues(alpha: 0.4),
-                      blurRadius: 12,
-                      offset:     const Offset(0, 4)),
-                ],
+                color: _accent,
+                borderRadius: BorderRadius.circular(14),
               ),
               child: const Icon(Icons.person_rounded,
-                  color: Colors.white, size: 22),
+                  color: _navy, size: 22),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -854,9 +827,9 @@ class _ModernSidebarState extends State<_ModernSidebar>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: _accent.withValues(alpha: 0.06),
+                color: _navy,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: _accent.withValues(alpha: 0.15)),
+                border: Border.all(color: _border),
               ),
               child: Row(children: [
                 const Icon(Icons.business_rounded,
@@ -873,6 +846,38 @@ class _ModernSidebarState extends State<_ModernSidebar>
               ]),
             ),
           ],
+        ]),
+      );
+  Widget _buildFooter() => Container(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 14),
+        decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: _border, width: 1))),
+        child: Row(children: [
+          Expanded(
+            child: _FooterBtn(
+              icon:  Icons.swap_horiz_rounded,
+              label: 'Company',
+              color: _accentGlow,
+              onTap: () {
+                Navigator.pop(context);
+                Navigator.push(context,
+                    MaterialPageRoute(
+                        builder: (_) => const CompanySelectPage()));
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: _FooterBtn(
+              icon:  Icons.logout_rounded,
+              label: 'Logout',
+              color: _danger,
+              onTap: () {
+                Navigator.pop(context);
+                widget.onLogout();
+              },
+            ),
+          ),
         ]),
       );
 
@@ -923,13 +928,28 @@ class _ModernSidebarState extends State<_ModernSidebar>
           icon:  Icons.timer_off_rounded,
           onTap: () => Navigator.push(context,
               MaterialPageRoute(builder: (_) => const NptEntryPage()))));
-    if (widget.assignedMenuIds.contains(165))
+    if (widget.assignedMenuIds.contains(165)) {
       i.add(_MenuItem(
           label: 'CTL Downtime',
           icon:  Icons.hourglass_bottom_rounded,
           onTap: () => Navigator.push(context,
               MaterialPageRoute(
                   builder: (_) => const CtlNptEntryPage()))));
+      i.add(_MenuItem(
+          label: 'New CAL/CTL Downtime',
+          icon:  Icons.auto_awesome_rounded,
+          isNew: true,
+          onTap: () => Navigator.push(context,
+              MaterialPageRoute(
+                  builder: (_) => const NewCtlDowntimePage()))));
+      i.add(_MenuItem(
+          label: 'Verify Layout',
+          icon:  Icons.fact_check_rounded,
+          isNew: true,
+          onTap: () => Navigator.push(context,
+              MaterialPageRoute(
+                   builder: (_) => const VerifyLayoutPage()))));
+    }
 
                   if (widget.assignedMenuIds.contains(143)) // ← replace 999 with your real menu ID
       i.add(_MenuItem(
@@ -1058,8 +1078,12 @@ class _ExpandableSection extends StatefulWidget {
   final String          title;
   final IconData        icon;
   final List<_MenuItem> items;
+  final bool            isNew;
   const _ExpandableSection(
-      {required this.title, required this.icon, required this.items});
+      {required this.title,
+       required this.icon,
+       required this.items,
+       this.isNew = false});
 
   @override
   State<_ExpandableSection> createState() => _ExpandableSectionState();
@@ -1108,22 +1132,8 @@ class _ExpandableSectionState extends State<_ExpandableSection>
                       : Colors.transparent),
             ),
             child: Row(children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  color: _open
-                      ? _accent.withValues(alpha: 0.15)
-                      : _navyLight,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                      color: _open
-                          ? _accent.withValues(alpha: 0.3)
-                          : _border),
-                ),
-                child: Icon(widget.icon,
-                    size: 15,
-                    color: _open ? _accentGlow : _textSec),
-              ),
+              Icon(widget.icon,
+                  size: 19, color: _open ? _accentGlow : _textSec),
               const SizedBox(width: 11),
               Expanded(
                 child: Text(widget.title,
@@ -1134,6 +1144,10 @@ class _ExpandableSectionState extends State<_ExpandableSection>
                             ? FontWeight.w600
                             : FontWeight.w500)),
               ),
+              if (widget.isNew) ...[
+                const _NewBadge(),
+                const SizedBox(width: 6),
+              ],
               AnimatedBuilder(
                 animation: _exp,
                 builder: (_, __) => Transform.rotate(
@@ -1231,22 +1245,8 @@ class _NestedExpandableSectionState
                     : Colors.transparent),
           ),
           child: Row(children: [
-            Container(
-              width: 32, height: 32,
-              decoration: BoxDecoration(
-                color: _open
-                    ? _accent.withValues(alpha: 0.15)
-                    : _navyLight,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                    color: _open
-                        ? _accent.withValues(alpha: 0.3)
-                        : _border),
-              ),
-              child: Icon(widget.icon,
-                  size: 15,
-                  color: _open ? _accentGlow : _textSec),
-            ),
+             Icon(widget.icon,
+                size: 19, color: _open ? _accentGlow : _textSec),
             const SizedBox(width: 11),
             Expanded(
               child: Text(widget.title,
@@ -1418,7 +1418,7 @@ class _SubItemState extends State<_SubItem> {
           ),
           child: Row(children: [
             if (widget.item.icon != null)
-              Icon(widget.item.icon!, size: 14, color: _cyan)
+              Icon(widget.item.icon!, size: 16, color: _textSec)
             else
               Container(
                   width: 5, height: 5,
@@ -1432,8 +1432,35 @@ class _SubItemState extends State<_SubItem> {
                       fontSize:   13,
                       fontWeight: FontWeight.w500)),
             ),
+            if (widget.item.isNew) ...[
+              const SizedBox(width: 6),
+              const _NewBadge(),
+            ],
           ]),
         ),
+      );
+}
+
+// ─────────────────────────────────────────────
+// NEW BADGE (sparkling)
+// ─────────────────────────────────────────────
+class _NewBadge extends StatelessWidget {
+  const _NewBadge();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF59E0B),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Text('NEW',
+            style: TextStyle(
+              color: Color(0xFF412402),
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.4,
+            )),
       );
 }
 
@@ -1481,16 +1508,7 @@ class _SidebarTileState extends State<_SidebarTile> {
                     : Colors.transparent),
           ),
           child: Row(children: [
-            Container(
-              width: 32, height: 32,
-              decoration: BoxDecoration(
-                color: widget.color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                    color: widget.color.withValues(alpha: 0.2)),
-              ),
-              child: Icon(widget.icon, size: 15, color: widget.color),
-            ),
+            Icon(widget.icon, size: 19, color: widget.color),
             const SizedBox(width: 11),
             Expanded(
               child: Text(widget.label,
@@ -1512,11 +1530,49 @@ class _SidebarTileState extends State<_SidebarTile> {
 // ─────────────────────────────────────────────
 // DATA MODELS
 // ─────────────────────────────────────────────
+
+class _FooterBtn extends StatelessWidget {
+  final IconData     icon;
+  final String       label;
+  final Color        color;
+  final VoidCallback onTap;
+  const _FooterBtn({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.08),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: color.withValues(alpha: 0.3)),
+          ),
+          child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            Icon(icon, size: 16, color: color),
+            const SizedBox(width: 6),
+            Text(label,
+                style: TextStyle(
+                    color: color, fontSize: 12, fontWeight: FontWeight.w500)),
+          ]),
+        ),
+      );
+}
 class _MenuItem {
   final String       label;
   final VoidCallback onTap;
   final IconData?    icon;
-  _MenuItem({required this.label, required this.onTap, this.icon});
+  final bool         isNew;
+  _MenuItem(
+      {required this.label,
+       required this.onTap,
+       this.icon,
+       this.isNew = false});
 }
 
 class _SubSection {

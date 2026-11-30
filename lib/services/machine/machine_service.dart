@@ -212,13 +212,36 @@ class MachineService {
         .toList();
   }
 
-  /// TODO: real POST. action = 'APPROVE' | 'REJECT'
+  /// POST approval. action = 'APPROVE' | 'REJECT'
   static Future<Map<String, dynamic>> submitApproval({
     required String reqNo,
     required String action,
     required String appUserId,
   }) async {
-    return {'success': false, 'message': 'Approval API not connected yet'};
+    try {
+      final uri = Uri.parse(_base).replace(queryParameters: {
+        'd_type': action == 'APPROVE' ? 'APPROVED' : 'REJECTED',
+        'user_hris': appUserId,
+        'req_no': reqNo,
+      });
+      final resp = await http.post(uri).timeout(const Duration(seconds: 30));
+
+      Map<String, dynamic>? decoded;
+      try {
+        decoded = jsonDecode(resp.body) as Map<String, dynamic>;
+      } catch (_) {}
+
+      final httpOk = resp.statusCode == 200 || resp.statusCode == 201;
+      return {
+        'success': httpOk && decoded?['status'] == 'success',
+        'message': decoded?['message']?.toString() ??
+            (httpOk
+                ? 'Invalid server response'
+                : 'Server error ${resp.statusCode}'),
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Network error'};
+    }
   }
     /// TRANSFER_HISTORY -> one row per machine per request
   static Future<List<Map<String, dynamic>>> fetchTransferHistory() async {

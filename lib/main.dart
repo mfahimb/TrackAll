@@ -12,6 +12,7 @@ import 'firebase_options.dart'; // ✅ Add this
 import 'pages/login_page.dart' as login;
 import 'pages/company_select_page.dart';
 import 'pages/home_page.dart' as home;
+import 'pages/widgets/home_gate.dart';
 import 'pages/npt_entry_page.dart' as npt;
 import 'pages/ctl_npt_entry_page.dart' as ctl_npt;
 import 'pages/widgets/splash_screen.dart';
@@ -65,7 +66,7 @@ class TrackAllApp extends StatelessWidget {
       routes: {
         '/login':            (context) => const login.LoginPage(),
         '/company_select':   (context) => const CompanySelectPage(),
-        '/home':             (context) => const home.HomePage(),
+        '/home':             (context) => const HomeGate(),
         '/npt_entry':        (context) => const npt.NptEntryPage(),
         '/ctl_npt_entry':    (context) => const ctl_npt.CtlNptEntryPage(),
         '/admin':            (context) => const AdminPanelPage(),
