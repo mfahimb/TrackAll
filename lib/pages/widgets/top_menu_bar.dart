@@ -24,6 +24,7 @@ import '../../services/notification_service.dart';
 
 import 'package:trackall_app/services/notification/poc_notification/poc_notification_service.dart';
 import 'package:trackall_app/services/notification/poc_notification/poc_notification_overlay.dart';
+import 'package:trackall_app/services/downtime/update_downtime_service.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../Approval/POC Approval/ie_poc_approval.dart';
 import '../Approval/POC Approval/coaster_poc_approval.dart';
@@ -37,6 +38,11 @@ import '../Machine/machine_approval_page.dart';
 import '../Machine/transfer_history_page.dart';
 import '../new_ctl_downtime_page.dart';
 import '../verify_layout_page.dart';
+import '../cutting/bundle_qr_receive_page.dart';
+import '../update_downtime_page.dart';
+import '../downtime_report_page.dart';
+import '../production_study/production_study_sheet_page.dart';
+import 'package:trackall_app/services/production_study/production_study_service.dart';
 // ─────────────────────────────────────────────
 // DESIGN TOKENS
 // ─────────────────────────────────────────────
@@ -661,6 +667,7 @@ class _ModernSidebar extends StatefulWidget {
 class _ModernSidebarState extends State<_ModernSidebar>
     with SingleTickerProviderStateMixin {
   late AnimationController _stagger;
+  int _updateCount = 0;
 
   @override
   void initState() {
@@ -669,6 +676,17 @@ class _ModernSidebarState extends State<_ModernSidebar>
       vsync: this,
       duration: const Duration(milliseconds: 600),
     )..forward();
+    _loadUpdateCount();
+  }
+
+  Future<void> _loadUpdateCount() async {
+    if (!widget.assignedMenuIds.contains(165) || widget.userId == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final list = await UpdateDowntimeService.myEntries(
+          widget.userId!, prefs.getString('selected_company_id') ?? '');
+      if (mounted) setState(() => _updateCount = list.length);
+    } catch (_) {}
   }
 
   @override
@@ -711,9 +729,12 @@ class _ModernSidebarState extends State<_ModernSidebar>
               children: [
                 _anim(0, _section('Production',
                     Icons.precision_manufacturing_rounded,
-                    _productionItems())),
+                    _productionItems(),
+                    subSections: _productionSubSections())),
                 _anim(1, _section('Work Study',
-                    Icons.analytics_rounded, _workStudyItems())),
+                    Icons.analytics_rounded, _workStudyItems(),
+                    count: _updateCount,
+                    subSections: _workStudySubSections())),
                 _anim(2, _section('Common',
                     Icons.dashboard_rounded, _commonItems())),
                 if (widget.assignedMenuIds.contains(106) ||
@@ -772,10 +793,14 @@ class _ModernSidebarState extends State<_ModernSidebar>
   }
 
   Widget _section(String title, IconData icon, List<_MenuItem> items,
-      {bool isNew = false}) {
-    if (items.isEmpty) return const SizedBox.shrink();
+      {bool isNew = false,
+       int count = 0,
+       List<_SubSection> subSections = const []}) {
+    final subs = subSections.where((s) => s.items.isNotEmpty).toList();
+    if (items.isEmpty && subs.isEmpty) return const SizedBox.shrink();
     return _ExpandableSection(
-        title: title, icon: icon, items: items, isNew: isNew);
+        title: title, icon: icon, items: items, isNew: isNew,
+        count: count, subSections: subs);
   }
 
   Widget _navItem({
@@ -920,6 +945,26 @@ class _ModernSidebarState extends State<_ModernSidebar>
     return i;
   }
 
+    List<_SubSection> _productionSubSections() {
+    final ids = widget.assignedMenuIds;
+    if (!ids.contains(321)) return [];          // Cutting
+    final cutting = <_MenuItem>[];
+    if (ids.contains(393))                      // Bundle QR Receive
+      cutting.add(_MenuItem(
+          label: 'Bundle QR Receive',
+          icon:  Icons.qr_code_scanner_rounded,
+          onTap: () => Navigator.push(context,
+              MaterialPageRoute(
+                  builder: (_) => const BundleQrReceivePage()))));
+    if (cutting.isEmpty) return [];
+    return [
+      _SubSection(
+          label: 'Cutting',
+          icon:  Icons.content_cut_rounded,
+          items: cutting)
+    ];
+  }
+
   List<_MenuItem> _workStudyItems() {
     final i = <_MenuItem>[];
     if (widget.assignedMenuIds.contains(40))
@@ -935,13 +980,6 @@ class _ModernSidebarState extends State<_ModernSidebar>
           onTap: () => Navigator.push(context,
               MaterialPageRoute(
                   builder: (_) => const CtlNptEntryPage()))));
-      i.add(_MenuItem(
-          label: 'New CAL/CTL Downtime',
-          icon:  Icons.auto_awesome_rounded,
-          isNew: true,
-          onTap: () => Navigator.push(context,
-              MaterialPageRoute(
-                  builder: (_) => const NewCtlDowntimePage()))));
       i.add(_MenuItem(
           label: 'Verify Layout',
           icon:  Icons.fact_check_rounded,
@@ -959,6 +997,17 @@ class _ModernSidebarState extends State<_ModernSidebar>
               MaterialPageRoute(
                   builder: (_) => const ProcessSmvSetPage()))));
 
+    // ── Production Study Sheet (sits directly above Time Study) ──
+    if (ProductionStudyConfig.showForEveryone ||
+        widget.assignedMenuIds.contains(ProductionStudyConfig.menuId))
+      i.add(_MenuItem(
+          label: 'Production Study Sheet',
+          icon:  Icons.edit_note_rounded,
+          isNew: true,
+          onTap: () => Navigator.push(context,
+              MaterialPageRoute(
+                  builder: (_) => const ProductionStudySheetPage()))));
+
                   if (true) // TEMP: showing for everyone during testing — restore real menu ID check before release
   if (widget.assignedMenuIds.contains(316))
       i.add(_MenuItem(
@@ -968,6 +1017,39 @@ class _ModernSidebarState extends State<_ModernSidebar>
               MaterialPageRoute(
                   builder: (_) => const LineBalancingScanPage()))));
     return i;
+  }
+
+  List<_SubSection> _workStudySubSections() {
+    if (!widget.assignedMenuIds.contains(165)) return [];
+    return [
+      _SubSection(
+        label: 'Machine Downtime',
+        icon:  Icons.auto_awesome_rounded,
+        isNew: true,
+        count: _updateCount,
+        items: [
+          _MenuItem(
+              label: 'Machine Downtime Entry',
+              icon:  Icons.edit_note_rounded,
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(
+                      builder: (_) => const NewCtlDowntimePage()))),
+          _MenuItem(
+              label: 'Update Downtime',
+              icon:  Icons.edit_calendar_rounded,
+              count: _updateCount,
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(
+                      builder: (_) => const UpdateDowntimePage()))),
+          _MenuItem(
+              label: 'Downtime Report',
+              icon:  Icons.assignment_rounded,
+              onTap: () => Navigator.push(context,
+                  MaterialPageRoute(
+                      builder: (_) => const DowntimeReportPage()))),
+        ],
+      ),
+    ];
   }
 
   List<_MenuItem> _commonItems() {
@@ -1079,11 +1161,15 @@ class _ExpandableSection extends StatefulWidget {
   final IconData        icon;
   final List<_MenuItem> items;
   final bool            isNew;
+  final List<_SubSection> subSections;
+  final int               count;
   const _ExpandableSection(
       {required this.title,
        required this.icon,
        required this.items,
-       this.isNew = false});
+       this.isNew = false,
+       this.count = 0,
+       this.subSections = const []});
 
   @override
   State<_ExpandableSection> createState() => _ExpandableSectionState();
@@ -1148,6 +1234,10 @@ class _ExpandableSectionState extends State<_ExpandableSection>
                 const _NewBadge(),
                 const SizedBox(width: 6),
               ],
+              if (widget.count > 0) ...[
+                _CountBadge(widget.count),
+                const SizedBox(width: 6),
+              ],
               AnimatedBuilder(
                 animation: _exp,
                 builder: (_, __) => Transform.rotate(
@@ -1171,9 +1261,10 @@ class _ExpandableSectionState extends State<_ExpandableSection>
                     color: _accent.withValues(alpha: 0.25), width: 1.5),
               ),
             ),
-            child: Column(
-                children:
-                    widget.items.map((e) => _SubItem(item: e)).toList()),
+            child: Column(children: [
+              ...widget.items.map((e) => _SubItem(item: e)),
+              ...widget.subSections.map((s) => _InnerExpandable(sub: s)),
+            ]),
           ),
         ),
       ]);
@@ -1351,6 +1442,14 @@ class _InnerExpandableState extends State<_InnerExpandable>
                             ? FontWeight.w600
                             : FontWeight.w500)),
               ),
+              if (widget.sub.isNew) ...[
+                const _NewBadge(),
+                const SizedBox(width: 6),
+              ],
+              if (widget.sub.count > 0) ...[
+                _CountBadge(widget.sub.count),
+                const SizedBox(width: 6),
+              ],
               AnimatedBuilder(
                 animation: _exp,
                 builder: (_, __) => Transform.rotate(
@@ -1436,6 +1535,10 @@ class _SubItemState extends State<_SubItem> {
               const SizedBox(width: 6),
               const _NewBadge(),
             ],
+            if (widget.item.count > 0) ...[
+              const SizedBox(width: 6),
+              _CountBadge(widget.item.count),
+            ],
           ]),
         ),
       );
@@ -1444,6 +1547,28 @@ class _SubItemState extends State<_SubItem> {
 // ─────────────────────────────────────────────
 // NEW BADGE (sparkling)
 // ─────────────────────────────────────────────
+class _CountBadge extends StatelessWidget {
+  final int count;
+  const _CountBadge(this.count);
+
+  @override
+  Widget build(BuildContext context) => Container(
+        constraints: const BoxConstraints(minWidth: 18),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: const Color(0xFFEF4444),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(count > 99 ? '99+' : '$count',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w800,
+            )),
+      );
+}
+
 class _NewBadge extends StatelessWidget {
   const _NewBadge();
 
@@ -1568,19 +1693,27 @@ class _MenuItem {
   final VoidCallback onTap;
   final IconData?    icon;
   final bool         isNew;
+  final int          count;
   _MenuItem(
       {required this.label,
        required this.onTap,
        this.icon,
-       this.isNew = false});
+       this.isNew = false,
+       this.count = 0});
 }
 
 class _SubSection {
   final String          label;
   final IconData        icon;
   final List<_MenuItem> items;
+  final bool            isNew;
+  final int             count;
   _SubSection(
-      {required this.label, required this.icon, required this.items});
+      {required this.label,
+       required this.icon,
+       required this.items,
+       this.isNew = false,
+       this.count = 0});
 }
 
 // ─────────────────────────────────────────────

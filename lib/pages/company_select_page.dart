@@ -26,6 +26,7 @@ class _CompanySelectPageState extends State<CompanySelectPage>
     with SingleTickerProviderStateMixin {
   String? selectedCompanyId;
   String? selectedCompanyLabel;
+  String? selectedCompanyGroup;
   List<Map<String, String>> companyList = [];
   bool _isLoading = true;
 
@@ -75,6 +76,7 @@ class _CompanySelectPageState extends State<CompanySelectPage>
               .map<Map<String, String>>((item) => {
                     "id": item["R"].toString(),
                     "label": item["D"].toString(),
+                    "group": (item["LOGIN_GROUP"] ?? "").toString(),
                   })
               .toList();
           final seen = <String>{};
@@ -110,6 +112,7 @@ class _CompanySelectPageState extends State<CompanySelectPage>
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString("selected_company_id", selectedCompanyId!);
     await prefs.setString("selected_company_label", selectedCompanyLabel!);
+    await prefs.setString("selected_login_group", selectedCompanyGroup ?? '');
     Navigator.pushReplacementNamed(context, '/home');
   }
 
@@ -225,6 +228,7 @@ class _CompanySelectPageState extends State<CompanySelectPage>
                               setState(() {
                                 selectedCompanyId = item["id"];
                                 selectedCompanyLabel = item["label"];
+                                selectedCompanyGroup = item["group"];
                               });
                               Navigator.pop(context);
                             },

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// TEMPORARY MOCK. No backend yet, so tasks live in a local JSON file
 /// (a file, not SharedPreferences, because logout calls prefs.clear()).
@@ -9,7 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 /// TEMP: these user IDs are treated as technicians. Replace with the
 /// user-type field from the backend later.
-const kMockTechnicianIds = <String>{'540150'};
+const kMockTechnicianIds = <String>{};
 
 /// TEMP: true = a technician sees ALL tasks (easy testing on one device).
 /// false = only tasks whose responsible user == logged-in user id.
@@ -17,12 +19,13 @@ const kMockShowAllTasks = true;
 
 /// TEMP: true = seeds 4 demo tasks when the task list is empty.
 /// Set to false (or delete the demo block below) before going live.
-const kMockSeedDemo = true;
+const kMockSeedDemo = false;
 
 class TechnicianTask {
   final String id;
   final String machineId;
   final String machineName;
+  final String building;
   final String line;
   final String process;
   final String cause;
@@ -37,6 +40,7 @@ class TechnicianTask {
     required this.id,
     required this.machineId,
     required this.machineName,
+    this.building = '',
     required this.line,
     required this.process,
     required this.cause,
@@ -56,6 +60,7 @@ class TechnicianTask {
         'id': id,
         'machineId': machineId,
         'machineName': machineName,
+        'building': building,
         'line': line,
         'process': process,
         'cause': cause,
@@ -71,6 +76,7 @@ class TechnicianTask {
         id: '${j['id']}',
         machineId: '${j['machineId']}',
         machineName: '${j['machineName']}',
+        building: '${j['building'] ?? ''}',
         line: '${j['line']}',
         process: '${j['process']}',
         cause: '${j['cause']}',
@@ -84,8 +90,29 @@ class TechnicianTask {
 }
 
 class TechnicianTaskService {
-  static bool isTechnician(String? userId) =>
-      userId != null && kMockTechnicianIds.contains(userId.trim());
+  static const _lovUrl =
+      'https://trackall.rflgroupbd.com/ords/rpro/xxtrac_al/get_lov';
+  static const _technicalDeptId = '1039';
+
+  /// Real check: user's department from LOGIN_USER_DEPT is "Technical".
+  /// Any failure returns false, so the user gets the normal home page.
+  static Future<bool> isTechnician(String? userId) async {
+    if (userId == null || userId.trim().isEmpty) return false;
+    try {
+      final uri = Uri.parse(_lovUrl).replace(queryParameters: {
+        'P_QRYTYP': 'LOGIN_USER_DEPT',
+        'P_APP_USER': userId.trim(),
+      });
+      final resp = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (resp.statusCode != 200) return false;
+      final list = (jsonDecode(resp.body)['LOGIN_USER_DEPT'] as List?) ?? [];
+      return list.any((e) =>
+          '${e['DEPT_ID']}' == _technicalDeptId ||
+          '${e['DEPT_NAME']}'.trim().toLowerCase() == 'technical');
+    } catch (_) {
+      return false;
+    }
+  }
 
   static Future<File> _file() async {
     final dir = await getApplicationDocumentsDirectory();
@@ -125,7 +152,80 @@ class TechnicianTaskService {
   }
 
   /// Tasks to show for [userId]: not finished, newest first.
+  static const _dtUrl =
+      'https://trackall.rflgroupbd.com/ords/rpro/xxtrac_al/CTL_DOWNTIME_NEW';
+
+  /// POST with query params (ORDS reads d_type / P_xxx from the URL).
+  static Future<Map<String, dynamic>> _post(Map<String, String> q) async {
+    try {
+      final uri = Uri.parse(_dtUrl).replace(queryParameters: q);
+      final resp = await http.post(uri).timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) {
+        return {'success': false, 'message': 'Server error (${resp.statusCode})'};
+      }
+      final j = jsonDecode(resp.body);
+      return {'success': j['success'] == true, 'message': '${j['message'] ?? ''}'};
+    } catch (_) {
+      return {'success': false, 'message': 'Network error'};
+    }
+  }
+
+  /// Real list: GET_TECH_DATA. Falls back to local data if the call fails.
   static Future<List<TechnicianTask>> pendingFor(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final uri = Uri.parse(_dtUrl).replace(queryParameters: {
+        'p_type': 'GET_TECH_DATA',
+        'p_user': userId,
+        'login_company': prefs.getString('selected_company_id') ?? '',
+      });
+      final resp = await http.get(uri).timeout(const Duration(seconds: 30));
+      if (resp.statusCode != 200) return _pendingLocal(userId);
+      final body = jsonDecode(resp.body);
+      if (body['status'] != 'success') return _pendingLocal(userId);
+
+      // Keep locally recorded start/finish times (until the API exists).
+      final local = {for (final t in await _readAll()) t.id: t};
+      final out = <TechnicianTask>[];
+      for (final e in (body['result'] as List? ?? [])) {
+        final m = Map<String, dynamic>.from(e as Map);
+        final id = '${m['DW_ID']}';
+        final st = '${m['TEC_STATUS']}'.toUpperCase();
+        final prev = local[id];
+        final t = TechnicianTask(
+          id: id,
+          machineId: '${m['DWD_AMIM_NAME']}',
+          machineName: '${m['DWD_AMIM_NAME']}',
+          building: '${m['LCH_NAME']}',
+          line: '${m['LINE_NO']}',
+          process: '${m['PROCESS_NAME']}',
+          cause: '${m['DOWNTIME_CAUSE']}',
+          dept: '${m['RESPONSIBLE']}',
+          assignedTo: userId,
+          createdBy: '${m['CREATED_BY']}',
+          createdAt:
+              DateTime.tryParse('${m['START_TIME']}') ?? DateTime.now(),
+          startAt: prev?.startAt,
+          endAt: prev?.endAt,
+        );
+        // Server status wins when it says started/finished.
+        if (t.startAt == null && (st.contains('START') || st.contains('PROGRESS'))) {
+          t.startAt = t.createdAt;
+        }
+        if (st.contains('FINISH') || st.contains('COMPLETE') || st == 'DONE') {
+          t.endAt ??= DateTime.now();
+        }
+        out.add(t);
+      }
+      await _writeAll(out); // so scanTask can find them by id
+      return out.where((t) => t.status != 'done').toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    } catch (_) {
+      return _pendingLocal(userId);
+    }
+  }
+
+  static Future<List<TechnicianTask>> _pendingLocal(String userId) async {
     var all = await _readAll();
     if (kMockSeedDemo && all.isEmpty) {
       final now = DateTime.now();
@@ -203,6 +303,7 @@ class TechnicianTaskService {
     required String oid,
     required String name,
     bool skipMatch = false,
+    String remarks = 'Working Done',
   }) async {
     final all = await _readAll();
     final found = all.where((e) => e.id == taskId).toList();
@@ -218,15 +319,31 @@ class TechnicianTaskService {
         'msg': 'Wrong machine. This task is for ${t.machineName}'
       };
     }
-    final now = DateTime.now();
+    final starting = t.startAt == null;
     String msg;
-    if (t.startAt == null) {
+    if (t.id.startsWith('demo_')) {
+      msg = starting ? 'Working Started' : 'Machine Problem Solved';
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      final r = await _post({
+        'd_type': starting ? 'TECH_START' : 'TECH_COMPLETE',
+        'P_DW_AMIM_ID': oid, // scanned machine's OID
+        'P_USER': prefs.getString('userId') ?? '',
+        if (!starting) 'P_REMARKS': remarks,
+      });
+      if (r['success'] != true) {
+        return {
+          'ok': false,
+          'msg': '${r['message']}'.isEmpty ? 'Failed' : '${r['message']}'
+        };
+      }
+      msg = '${r['message']}';
+    }
+    final now = DateTime.now();
+    if (starting) {
       t.startAt = now;
-      msg = '${t.machineName}: work STARTED';
     } else {
       t.endAt = now;
-      msg = '${t.machineName}: work FINISHED '
-          '(${now.difference(t.startAt!).inMinutes} min)';
     }
     await _writeAll(all);
     return {'ok': true, 'msg': msg};

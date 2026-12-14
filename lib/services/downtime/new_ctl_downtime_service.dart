@@ -95,6 +95,41 @@ class NewCtlDowntimeService {
       _pairs(await _get({'p_type': 'GET_CAUSES', 'login_company': company}),
           'D', 'R');
 
+            /// GET_DATA: building/line/process/SMV for a scanned machine. Null if none.
+  static Future<Map<String, String>?> machineData(
+      String machineId, String company) async {
+    final rows = await _get({
+      'p_type': 'GET_DATA',
+      'machine_id': machineId,
+      'login_company': company,
+    });
+    if (rows.isEmpty) return null;
+    final e = rows.first;
+    return {
+      'BUILDING_ID': '${e['BUILDING_ID'] ?? ''}',
+      'BUILDING_NAME': '${e['BUILDING_NAME'] ?? ''}',
+      'LINE_ID': '${e['LINE_ID'] ?? ''}',
+      'LINE_NAME': '${e['LINE_NAME'] ?? ''}',
+      'PROCESS_ID': '${e['PROCESS_ID'] ?? ''}',
+      'PROCESS_NAME': '${e['PROCESS_NAME'] ?? ''}',
+      'SMV': '${e['SMV'] ?? ''}',
+      'MACHINE_NAME': '${e['MACHINE_NAME'] ?? ''}',
+      'MACHINE_ID': '${e['MACHINE_ID'] ?? machineId}',
+    };
+  }
+
+  /// GET_RES_USER without dept. Extra: DEPT (RES_DEPT_ID).
+  static Future<List<Map<String, String>>> resUsers(String company) async {
+    final rows = await _get({'p_type': 'GET_RES_USER', 'login_company': company});
+    return rows
+        .map((e) => {
+              'D': '${e['D']}',
+              'R': '${e['R']}',
+              'DEPT': '${e['RES_DEPT_ID'] ?? ''}',
+            })
+        .toList();
+  }
+
   static Future<List<Map<String, String>>> categories(String company) async =>
       _pairs(
           await _get({'p_type': 'GET_OP_CATEGORY', 'login_company': company}),

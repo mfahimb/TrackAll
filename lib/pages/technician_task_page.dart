@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:trackall_app/services/machine/machine_service.dart';
 import 'package:trackall_app/services/notification_service.dart';
@@ -24,6 +25,7 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
   List<TechnicianTask> _tasks = [];
   bool _loading = true;
   String _userId = '';
+  bool _busy = false;
 
   @override
   void initState() {
@@ -62,23 +64,125 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
     if (mounted) Navigator.pushReplacementNamed(context, '/login');
   }
 
+  void _snack(String m, Color c) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(m, style: const TextStyle(fontWeight: FontWeight.w600)),
+      backgroundColor: c,
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  Future<bool?> _confirm(TechnicianTask t, bool starting) {
+    final c = starting ? _blue : _green;
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(children: [
+          Icon(starting ? Icons.play_circle_rounded : Icons.check_circle_rounded,
+              color: c),
+          const SizedBox(width: 8),
+          Text(starting ? 'Start work?' : 'Finish work?',
+              style:
+                  const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+        ]),
+        content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t.machineName,
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: _textPri)),
+              const SizedBox(height: 4),
+              Text('Line ${t.line}  ·  ${t.process}',
+                  style: const TextStyle(fontSize: 12.5, color: _textSec)),
+              Text(t.cause,
+                  style: const TextStyle(fontSize: 12.5, color: _textSec)),
+            ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: c,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10)),
+            ),
+            child: const Text('Yes',
+                style: TextStyle(
+                    color: Colors.white, fontWeight: FontWeight.w800)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openScanner(TechnicianTask t) async {
-    final msg = await showModalBottomSheet<String>(
+    final code = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       constraints: const BoxConstraints(maxWidth: 560),
-      builder: (_) => _TechScanSheet(task: t),
+      builder: (_) => const _TechScanSheet(),
     );
-    if (msg != null && mounted) {
-      ScaffoldMessenger.of(context).clearSnackBars();
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(msg,
-            style: const TextStyle(fontWeight: FontWeight.w600)),
-        backgroundColor: _green,
-        behavior: SnackBarBehavior.floating,
-      ));
+    if (code == null || !mounted) return;
+
+    final isDemo = t.id.startsWith('demo_');
+    setState(() => _busy = true);
+    Map<String, dynamic>? info;
+    try {
+      info = await MachineService.fetchMachineInfo(code);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => _busy = false);
+
+    if (info == null && !isDemo) {
+      _snack('Machine not found: $code', const Color(0xFFEF4444));
+      return;
     }
+    final oid = '${info?['OID'] ?? code}';
+    final name = '${info?['AMIM_NAME'] ?? oid}';
+    final match = t.machineId == oid ||
+        t.machineId == name ||
+        t.machineName == name;
+    if (!isDemo && !match) {
+      _snack('Wrong machine. This task is for ${t.machineName}',
+          const Color(0xFFEF4444));
+      return;
+    }
+
+    String remarks = 'Working Done';
+    if (t.status == 'pending') {
+      final yes = await _confirm(t, true);
+      if (yes != true || !mounted) return;
+    } else {
+      final c = await showModalBottomSheet<String>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        constraints: const BoxConstraints(maxWidth: 560),
+        builder: (_) => _CommentSheet(task: t),
+      );
+      if (c == null || !mounted) return; // cancelled
+      if (c.trim().isNotEmpty) remarks = c.trim();
+    }
+
+    setState(() => _busy = true);
+    final r = await TechnicianTaskService.scanTask(
+      taskId: t.id,
+      oid: oid,
+      name: name,
+      skipMatch: isDemo,
+      remarks: remarks,
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _snack('${r['msg']}', r['ok'] == true ? _green : const Color(0xFFEF4444));
     _load();
   }
 
@@ -117,6 +221,7 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
                   icon: const Icon(Icons.logout_rounded, color: Colors.white)),
             ]),
           ),
+          if (_busy) const LinearProgressIndicator(minHeight: 3),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator(color: _blue))
@@ -147,7 +252,29 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
     );
   }
 
-    Widget _card(TechnicianTask t) {
+Widget _info(IconData icon, String label, String value, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(icon, size: 14, color: _textSec),
+        const SizedBox(width: 6),
+        Text('$label: ',
+            style: const TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: _textSec)),
+        Expanded(
+          child: Text(value.isEmpty || value == 'null' ? '-' : value,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: color ?? _textPri)),
+        ),
+      ]),
+    );
+  }
+
+  Widget _card(TechnicianTask t) {
     final running = t.status == 'running';
     final c = running ? _orange : _blue;
     final fmt = DateFormat('dd/MM hh:mm a');
@@ -191,13 +318,12 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
                       ),
                     ]),
                     const SizedBox(height: 4),
-                    Text('Line ${t.line}  ·  ${t.process}',
-                        style: const TextStyle(
-                            fontSize: 12, color: _textSec)),
-                    Text(t.cause,
-                        style: const TextStyle(
-                            fontSize: 12, color: _textSec)),
-                    const SizedBox(height: 4),
+                    _info(Icons.apartment_rounded, 'Building', t.building),
+                    _info(Icons.linear_scale_rounded, 'Line', t.line),
+                    _info(Icons.settings_rounded, 'Process', t.process),
+                    _info(Icons.report_problem_rounded, 'Cause', t.cause,
+                        color: const Color(0xFFDC2626)),
+                    const SizedBox(height: 6),
                     Row(children: [
                       Icon(running ? Icons.play_circle_outline : Icons.schedule,
                           size: 13, color: c),
@@ -250,8 +376,7 @@ class _TechnicianTaskPageState extends State<TechnicianTaskPage> {
 }
 
 class _TechScanSheet extends StatefulWidget {
-  final TechnicianTask task;
-  const _TechScanSheet({required this.task});
+  const _TechScanSheet();
   @override
   State<_TechScanSheet> createState() => _TechScanSheetState();
 }
@@ -262,11 +387,7 @@ class _TechScanSheetState extends State<_TechScanSheet> {
     returnImage: false,
     formats: [BarcodeFormat.qrCode, BarcodeFormat.code128, BarcodeFormat.code39],
   );
-  bool _busy = false;
-  String? _lastCode;
-  DateTime _lastAt = DateTime.fromMillisecondsSinceEpoch(0);
-  String _msg = 'Scan the machine QR for this task';
-  bool? _ok;
+  bool _done = false;
 
   @override
   void dispose() {
@@ -274,65 +395,20 @@ class _TechScanSheetState extends State<_TechScanSheet> {
     super.dispose();
   }
 
-  Future<void> _detect(BarcodeCapture cap) async {
-    if (_busy) return;
-    String? v;
+  void _detect(BarcodeCapture cap) {
+    if (_done) return;
     for (final b in cap.barcodes) {
       final r = b.rawValue;
-      if (r != null && r.isNotEmpty) {
-        v = r.trim();
-        break;
+      if (r != null && r.trim().isNotEmpty) {
+        _done = true;
+        Navigator.pop(context, r.trim());
+        return;
       }
     }
-    if (v == null) return;
-    final now = DateTime.now();
-    // Longer gap so a lingering camera can't fire start+finish by accident.
-    if (v == _lastCode && now.difference(_lastAt) < const Duration(seconds: 4)) {
-      return;
-    }
-    _busy = true;
-    _lastCode = v;
-    _lastAt = now;
-
-    final isDemo = widget.task.id.startsWith('demo_');
-    Map<String, dynamic>? info;
-    try {
-      info = await MachineService.fetchMachineInfo(v);
-    } catch (_) {}
-
-    String msg;
-    bool ok = false;
-    if (info == null && !isDemo) {
-      msg = 'Machine not found: $v';
-    } else {
-      final oid = '${info?['OID'] ?? v}';
-      final name = '${info?['AMIM_NAME'] ?? oid}';
-      final r = await TechnicianTaskService.scanTask(
-        taskId: widget.task.id,
-        oid: oid,
-        name: name,
-        skipMatch: isDemo, // demo machine names are fake
-      );
-      ok = r['ok'] == true;
-      msg = '${r['msg']}';
-    }
-    if (!mounted) return;
-    if (ok) {
-      Navigator.pop(context, msg); // close; page shows the message
-      return;
-    }
-    setState(() {
-      _msg = msg;
-      _ok = false;
-      _busy = false;
-    });
   }
 
   @override
   Widget build(BuildContext context) {
-    final color = _ok == null
-        ? Colors.black54
-        : (_ok! ? _green : const Color(0xFFEF4444));
     return Container(
       height: MediaQuery.of(context).size.height * 0.6,
       decoration: const BoxDecoration(
@@ -351,19 +427,14 @@ class _TechScanSheetState extends State<_TechScanSheet> {
               borderRadius: BorderRadius.circular(12),
               child: Stack(children: [
                 MobileScanner(controller: _ctrl, onDetect: _detect),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
+                Center(
                   child: Container(
-                    padding: const EdgeInsets.all(10),
-                    color: color,
-                    child: Text(_msg,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700)),
+                    width: 180,
+                    height: 180,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: _blue, width: 2.5),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ]),
@@ -392,6 +463,288 @@ class _TechScanSheetState extends State<_TechScanSheet> {
           ),
         ),
       ]),
+    );
+  }
+}
+class _CommentSheet extends StatefulWidget {
+  final TechnicianTask task;
+  const _CommentSheet({required this.task});
+  @override
+  State<_CommentSheet> createState() => _CommentSheetState();
+}
+
+class _CommentSheetState extends State<_CommentSheet> {
+  final _ctrl = TextEditingController();
+  final _speech = stt.SpeechToText();
+  bool _ready = false;
+  bool _listening = false; // mic icon state
+  bool _want = false; // user turned the mic on and hasn't stopped it
+  bool _starting = false;
+  String? _locale;
+  String _base = ''; // everything committed so far (typed + finished phrases)
+  String _lastSpoken = ''; // latest phrase text from the engine
+
+  @override
+  void initState() {
+    super.initState();
+    _initSpeech();
+  }
+
+  @override
+  void dispose() {
+    _want = false;
+    _speech.cancel();
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initSpeech() async {
+    try {
+      _ready = await _speech.initialize(
+        onStatus: (s) {
+          if (s == 'done' || s == 'notListening') _onStopped();
+        },
+        onError: (e) {
+          if (!mounted) return;
+          final m = e.errorMsg.toLowerCase();
+          if (e.permanent) {
+            _want = false;
+            setState(() => _listening = false);
+          }
+          if (m.contains('language')) {
+            _msg('Bangla voice not available. Install it: Settings > '
+                'Google > Voice > Offline speech recognition > Bangla.');
+          } else if (m.contains('permission')) {
+            _msg('Microphone permission denied');
+          } else if (m.contains('network')) {
+            _msg('Internet needed for Bangla voice');
+          }
+        },
+      );
+      if (_ready) {
+        final all = await _speech.locales();
+        final bn = all
+            .where((l) => l.localeId.toLowerCase().startsWith('bn'))
+            .toList();
+        _locale = bn.isNotEmpty
+            ? bn
+                .firstWhere((l) => l.localeId.replaceAll('-', '_') == 'bn_BD',
+                    orElse: () => bn.first)
+                .localeId
+            : 'bn_BD'; // not listed: still try online recognition
+      }
+    } catch (_) {
+      _ready = false;
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _msg(String m) {
+    ScaffoldMessenger.of(context).clearSnackBars();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(m),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  /// Engine stopped (pause/timeout). Keep what we have and listen again.
+  void _onStopped() {
+    if (!mounted) return;
+    _base = _ctrl.text.trim();
+    _lastSpoken = '';
+    if (_want) {
+      Future.delayed(const Duration(milliseconds: 400), () {
+        if (mounted && _want) _listen();
+      });
+    } else {
+      setState(() => _listening = false);
+    }
+  }
+
+  int _prefix(String a, String b) {
+    var i = 0;
+    while (i < a.length && i < b.length && a[i] == b[i]) {
+      i++;
+    }
+    return i;
+  }
+
+  Future<void> _listen() async {
+    if (_starting || _speech.isListening) return;
+    _starting = true;
+    try {
+      await _speech.listen(
+        localeId: _locale,
+        listenFor: const Duration(minutes: 5),
+        pauseFor: const Duration(seconds: 10),
+        listenOptions: stt.SpeechListenOptions(
+          partialResults: true,
+          cancelOnError: false,
+          listenMode: stt.ListenMode.dictation,
+        ),
+        onResult: (r) {
+          final spoken = r.recognizedWords;
+          if (spoken.isEmpty) return;
+          // Engine restarted its text without saying so: new phrase.
+          final need = _lastSpoken.length < 3 ? _lastSpoken.length : 3;
+          if (_lastSpoken.isNotEmpty && _prefix(_lastSpoken, spoken) < need) {
+            _base = _ctrl.text.trim();
+          }
+          _ctrl.text = _base.isEmpty ? spoken : '$_base $spoken';
+          _ctrl.selection =
+              TextSelection.collapsed(offset: _ctrl.text.length);
+          _lastSpoken = spoken;
+          if (r.finalResult) {
+            _base = _ctrl.text.trim();
+            _lastSpoken = '';
+          }
+          if (mounted) setState(() {});
+        },
+      );
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _toggleMic() async {
+    if (!_ready) {
+      _msg('Voice input not available on this device');
+      return;
+    }
+    if (_listening || _want) {
+      _want = false;
+      await _speech.stop();
+      if (mounted) setState(() => _listening = false);
+      return;
+    }
+    _want = true;
+    _base = _ctrl.text.trim();
+    _lastSpoken = '';
+    setState(() => _listening = true);
+    await _listen();
+  }
+
+  Future<void> _save() async {
+    _want = false;
+    if (_speech.isListening) await _speech.stop();
+    if (mounted) Navigator.pop(context, _ctrl.text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+          16, 14, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(children: [
+            const Icon(Icons.check_circle_rounded, color: _green),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Finish work · ${widget.task.machineName}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: _textPri)),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          Stack(children: [
+            TextField(
+              controller: _ctrl,
+              minLines: 4,
+              maxLines: 6,
+              textCapitalization: TextCapitalization.sentences,
+              style: const TextStyle(fontSize: 15, color: _textPri),
+              decoration: InputDecoration(
+                hintText: _listening
+                    ? 'Listening... (Bangla)'
+                    : 'Type a comment or tap the mic',
+                hintStyle: const TextStyle(fontSize: 13, color: _textSec),
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding: const EdgeInsets.fromLTRB(12, 12, 56, 12),
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: Color(0xFFE2E8F0))),
+                focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(color: _blue, width: 1.5)),
+              ),
+            ),
+            Positioned(
+              right: 8,
+              top: 8,
+              child: GestureDetector(
+                onTap: _toggleMic,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: _listening ? const Color(0xFFEF4444) : _blue,
+                    shape: BoxShape.circle,
+                    boxShadow: _listening
+                        ? [
+                            BoxShadow(
+                                color: const Color(0xFFEF4444)
+                                    .withValues(alpha: 0.4),
+                                blurRadius: 10,
+                                spreadRadius: 3)
+                          ]
+                        : null,
+                  ),
+                  child: Icon(
+                      _listening ? Icons.stop_rounded : Icons.mic_rounded,
+                      color: Colors.white,
+                      size: 22),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.pop(context),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('Cancel',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: ElevatedButton(
+                onPressed: _save,
+                style: ElevatedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  backgroundColor: _green,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text('SAVE',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        letterSpacing: 1)),
+              ),
+            ),
+          ]),
+        ]),
+      ),
     );
   }
 }

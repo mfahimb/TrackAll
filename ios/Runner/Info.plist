@@ -58,6 +58,12 @@
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>TrackAll needs permission to save photos to your library.</string>
 
+	<!-- Voice-to-text -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>TrackAll needs the microphone to type work comments by voice.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>TrackAll uses speech recognition to turn your voice into a work comment.</string>
+
 	<!-- ✅ Firebase Cloud Messaging / Push Notifications (new) -->
 	<key>UIBackgroundModes</key>
 	<array>

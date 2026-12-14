@@ -10,7 +10,7 @@ class HomeGate extends StatelessWidget {
 
   Future<bool> _isTech() async {
     final prefs = await SharedPreferences.getInstance();
-    return TechnicianTaskService.isTechnician(prefs.getString('userId'));
+    return await TechnicianTaskService.isTechnician(prefs.getString('userId'));
   }
 
   @override

@@ -9,6 +9,9 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 
+    <!-- ── Microphone (voice-to-text) ────────────────────────────────── -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
     <!-- ── Notifications (Android 13+) ───────────────────────────────── -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -93,6 +96,9 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT" />
             <data android:mimeType="text/plain" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
 
