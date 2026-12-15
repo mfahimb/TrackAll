@@ -247,10 +247,25 @@ class _IssueLine {
 class _BundleRow {
   final BundleInfo info;
   final DateTime scannedAt = DateTime.now();
-  final reject = TextEditingController(text: '0');
-  final alter = TextEditingController(text: '0');
-  final spot = TextEditingController(text: '0');
-  final replace = TextEditingController(text: '0');
+  late final reject =
+      TextEditingController(text: _q(['PD_REJECT_QTY', 'REJECT_QTY']));
+  late final alter =
+      TextEditingController(text: _q(['PD_ALTER_QTY', 'ALTER_QTY']));
+  late final spot =
+      TextEditingController(text: _q(['PD_SPOT_QTY', 'SPOT_QTY']));
+  late final replace =
+      TextEditingController(text: _q(['PD_REPLACE_QTY', 'REPLACE_QTY']));
+
+  /// first matching key from the GET_QR_DATA row, else '0'
+  String _q(List<String> keys) {
+    for (final k in keys) {
+      final v = info.raw[k];
+      if (v != null) {
+        return (int.tryParse(v.toString().split('.').first) ?? 0).toString();
+      }
+    }
+    return '0';
+  }
   /// issues per type id (53 reject / 51 alter / 52 spot)
   final Map<String, List<_IssueLine>> issues = {};
 
@@ -258,7 +273,12 @@ class _BundleRow {
       .fold(0, (s, l) => s + (int.tryParse(l.qty.trim()) ?? 0));
         bool hasIssue(String typeId) => (issues[typeId] ?? []).isNotEmpty;
 
-  _BundleRow(this.info);
+  /// reject qty that came back from the server; the user can't go below it
+  int minReject = 0;
+
+  _BundleRow(this.info) {
+    minReject = n(reject);
+  }
 
   static int n(TextEditingController c) => int.tryParse(c.text.trim()) ?? 0;
 
@@ -595,6 +615,7 @@ class _BundleQrReceivePageState extends State<BundleQrReceivePage>
       TextEditingController c) {
     if (_issueOpen) return;
     final q = _BundleRow.n(c);
+    if (typeId == _kReject && q < b.minReject) return;
     if (q == 0) {
       if (b.issues.remove(typeId) != null) setState(() {});
       return;
@@ -932,13 +953,15 @@ class _BundleQrReceivePageState extends State<BundleQrReceivePage>
             style: const TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w800, color: _textPri)),
       ]);
-
   Widget _qtyField(String label, _BundleRow b, TextEditingController c,
-          {String? typeId}) =>
+          {String? typeId, int min = 0}) =>
       Expanded(
         child: _QtyBox(
           label: label,
           controller: c,
+          min: min,
+          onBelowMin: () =>
+              _snack('$label cannot be less than $min', Colors.orange),
           onChanged: () => _onQty(b, c),
           onCommit: typeId == null
               ? null
@@ -1048,7 +1071,8 @@ class _BundleQrReceivePageState extends State<BundleQrReceivePage>
           ]),
           const SizedBox(height: 12),
           Row(children: [
-            _qtyField('Reject', b, b.reject, typeId: _kReject),
+            _qtyField('Reject', b, b.reject,
+                typeId: _kReject, min: b.minReject),
             const SizedBox(width: 8),
             _qtyField('Alter', b, b.alter, typeId: _kAlter),
             const SizedBox(width: 8),
@@ -1419,11 +1443,15 @@ class _QtyBox extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback onChanged;
   final VoidCallback? onCommit; // fired when the field loses focus
+  final int min; // value can't end below this
+  final VoidCallback? onBelowMin;
   const _QtyBox(
       {required this.label,
       required this.controller,
       required this.onChanged,
-      this.onCommit});
+      this.onCommit,
+      this.min = 0,
+      this.onBelowMin});
   @override
   State<_QtyBox> createState() => _QtyBoxState();
 }
@@ -1459,6 +1487,13 @@ class _QtyBoxState extends State<_QtyBox> {
         if (c.text.trim().isEmpty) {
           c.text = '0';
           widget.onChanged();
+        }
+        // can't end below the minimum
+        if (widget.min > 0 &&
+            (int.tryParse(c.text.trim()) ?? 0) < widget.min) {
+          c.text = '${widget.min}';
+          widget.onChanged();
+          widget.onBelowMin?.call();
         }
         // only when the user actually changed this field
         if (c.text != _startText) widget.onCommit?.call();

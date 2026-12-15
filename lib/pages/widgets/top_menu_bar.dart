@@ -961,6 +961,7 @@ class _ModernSidebarState extends State<_ModernSidebar>
       _SubSection(
           label: 'Cutting',
           icon:  Icons.content_cut_rounded,
+          isNew: true,
           items: cutting)
     ];
   }
@@ -997,7 +998,8 @@ class _ModernSidebarState extends State<_ModernSidebar>
               MaterialPageRoute(
                   builder: (_) => const ProcessSmvSetPage()))));
 
-    // ── Production Study Sheet (sits directly above Time Study) ──
+    // TEMP HIDDEN: Production Study Sheet (restore before release)
+    /*
     if (ProductionStudyConfig.showForEveryone ||
         widget.assignedMenuIds.contains(ProductionStudyConfig.menuId))
       i.add(_MenuItem(
@@ -1007,6 +1009,7 @@ class _ModernSidebarState extends State<_ModernSidebar>
           onTap: () => Navigator.push(context,
               MaterialPageRoute(
                   builder: (_) => const ProductionStudySheetPage()))));
+    */
 
                   if (true) // TEMP: showing for everyone during testing — restore real menu ID check before release
   if (widget.assignedMenuIds.contains(316))
